@@ -97,6 +97,22 @@ target_link_libraries(PulseForgeTestKalkbrenner PRIVATE juce::juce_audio_utils j
 add_executable(PulseForgeTestAllArtists Tests/test_all_artists_suite.cpp)
 target_link_libraries(PulseForgeTestAllArtists PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra)
 
+add_executable(PulseForgeTestMidiChannels
+    Tests/test_midi_channels.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+)
+target_compile_definitions(PulseForgeTestMidiChannels PRIVATE
+    JucePlugin_Name="PulseForge"
+    JucePlugin_Manufacturer="Orage Audio"
+    JucePlugin_Version="1.0.0"
+    JucePlugin_VersionCode=0x10000
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+)
+target_link_libraries(PulseForgeTestMidiChannels PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra)
+
 add_executable(PulseForgeGuiPreview 
     Tests/gui_preview.cpp
     Source/PluginProcessor.cpp

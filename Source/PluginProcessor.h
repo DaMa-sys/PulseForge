@@ -214,6 +214,19 @@ private:
     std::array<PulseForge::TrackData, PulseForge::kNumTracks> tracks;
     std::atomic<int> activeTrackIndex { 0 };
 
+    struct TrackParamPtrs
+    {
+        std::atomic<float>* midiChannel = nullptr;
+        std::atomic<float>* muted       = nullptr;
+        std::atomic<float>* swing       = nullptr;
+        std::atomic<float>* baseOctave  = nullptr;
+        std::atomic<float>* arpOctaves  = nullptr;
+        std::atomic<float>* tempoRatio  = nullptr;
+    };
+    std::array<TrackParamPtrs, PulseForge::kNumTracks> trackParamPtrs {};
+    std::atomic<float>* globalGateParam      = nullptr;
+    std::atomic<float>* harmonicContextParam = nullptr;
+
     PlaybackSnapshot audioSnapshots[2];
     std::atomic<int> activeSnapshotIndex { 0 };
     std::atomic<uint32_t> patternRevision { 0 };

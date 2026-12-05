@@ -177,10 +177,21 @@ PulseForgeAudioProcessor::PulseForgeAudioProcessor()
         }
     };
 
-    // Register APVTS Listeners for true Bi-Directional GUI <-> Hardware Sync
+    // Cache lock-free raw atomic parameter pointers for zero-latency audio-thread reads
+    globalGateParam      = apvts.getRawParameterValue ("globalGate");
+    harmonicContextParam = apvts.getRawParameterValue ("harmonicContext");
     for (int t = 0; t < PulseForge::kNumTracks; ++t)
     {
         const juce::String pfx = "t" + juce::String (t) + "_";
+        auto& tp = trackParamPtrs[static_cast<size_t>(t)];
+        tp.midiChannel = apvts.getRawParameterValue (pfx + "midiChannel");
+        tp.muted       = apvts.getRawParameterValue (pfx + "muted");
+        tp.swing       = apvts.getRawParameterValue (pfx + "swing");
+        tp.baseOctave  = apvts.getRawParameterValue (pfx + "baseOctave");
+        tp.arpOctaves  = apvts.getRawParameterValue (pfx + "arpOctaves");
+        tp.tempoRatio  = apvts.getRawParameterValue (pfx + "tempoRatio");
+
+        // Register APVTS Listeners for true Bi-Directional GUI <-> Hardware Sync
         apvts.addParameterListener (pfx + "density", this);
         apvts.addParameterListener (pfx + "swing", this);
         apvts.addParameterListener (pfx + "baseOctave", this);
@@ -232,12 +243,18 @@ void PulseForgeAudioProcessor::updatePlaybackSnapshot() noexcept
         }
 
         if (auto* p = apvts.getRawParameterValue (prefix + "midiChannel"))
-            dst.midiChannel = static_cast<int> (p->load());
+        {
+            dst.midiChannel = juce::jlimit (1, 16, static_cast<int> (std::round (p->load())));
+            tracks[static_cast<size_t>(t)].midiChannel = dst.midiChannel;
+        }
         else
-            dst.midiChannel = src.midiChannel;
+            dst.midiChannel = juce::jlimit (1, 16, src.midiChannel);
 
         if (auto* p = apvts.getRawParameterValue (prefix + "muted"))
+        {
             dst.muted = (p->load() > 0.5f);
+            tracks[static_cast<size_t>(t)].muted = dst.muted;
+        }
         else
             dst.muted = src.muted;
 
@@ -248,7 +265,7 @@ void PulseForgeAudioProcessor::updatePlaybackSnapshot() noexcept
 
         if (auto* p = apvts.getRawParameterValue (prefix + "baseOctave"))
         {
-            dst.baseOctave = static_cast<int> (p->load());
+            dst.baseOctave = static_cast<int> (std::round (p->load()));
             tracks[static_cast<size_t>(t)].baseOctave = dst.baseOctave;
         }
         else
@@ -256,19 +273,25 @@ void PulseForgeAudioProcessor::updatePlaybackSnapshot() noexcept
 
         if (auto* p = apvts.getRawParameterValue (prefix + "arpOctaves"))
         {
-            dst.arpOctaves = static_cast<int> (p->load());
+            dst.arpOctaves = static_cast<int> (std::round (p->load()));
             tracks[static_cast<size_t>(t)].arpOctaves = dst.arpOctaves;
         }
         else
             dst.arpOctaves = src.arpOctaves;
 
         if (auto* p = apvts.getRawParameterValue (prefix + "swing"))
+        {
             dst.swing = p->load();
+            tracks[static_cast<size_t>(t)].swing = dst.swing;
+        }
         else
             dst.swing = src.swing;
 
         if (auto* p = apvts.getRawParameterValue (prefix + "tempoRatio"))
-            dst.tempoRatioIdx = static_cast<int> (p->load());
+        {
+            dst.tempoRatioIdx = static_cast<int> (std::round (p->load()));
+            tracks[static_cast<size_t>(t)].tempoRatioIdx = dst.tempoRatioIdx;
+        }
         else
             dst.tempoRatioIdx = src.tempoRatioIdx;
 
@@ -1069,16 +1092,10 @@ void PulseForgeAudioProcessor::sendMidiOut (int trackIdx, const juce::MidiMessag
         {
             if (port.device != nullptr)
             {
-                if (target == "All USB Synths" || port.name == target || port.name.containsIgnoreCase (target))
+                if (target == "All USB Synths" || port.name == target)
                 {
+                    // Send strictly on the track's configured MIDI channel (1..16) — no Channel 1 mirroring
                     port.device->sendMessageNow (msg);
-                    // Mirror on Channel 1 for dedicated synths set to factory Ch1
-                    if (target != "All USB Synths" && msg.getChannel() != 1)
-                    {
-                        auto ch1Msg = msg;
-                        ch1Msg.setChannel (1);
-                        port.device->sendMessageNow (ch1Msg);
-                    }
                 }
             }
         }
@@ -1106,7 +1123,9 @@ void PulseForgeAudioProcessor::triggerStepEventsForTrack (int trackIdx, int step
                                                           const PlaybackSnapshot& snap)
 {
     const auto& trackSnap = snap.tracks[static_cast<size_t>(trackIdx)];
-    if (trackSnap.muted)
+    const auto& tp        = trackParamPtrs[static_cast<size_t>(trackIdx)];
+    const bool isMuted    = (tp.muted != nullptr) ? (tp.muted->load() > 0.5f) : trackSnap.muted;
+    if (isMuted)
         return;
 
     const auto& step = trackSnap.steps[static_cast<size_t>(stepIdx % PulseForge::kMaxSteps)];
@@ -1115,16 +1134,17 @@ void PulseForgeAudioProcessor::triggerStepEventsForTrack (int trackIdx, int step
 
     hardwareSerial.sendStepFlash (trackIdx, stepIdx, step.accent);
 
-    const int midiChan         = trackSnap.midiChannel;
+    const int midiChan         = juce::jlimit (1, 16, (tp.midiChannel != nullptr) ? static_cast<int> (std::round (tp.midiChannel->load())) : trackSnap.midiChannel);
     const int ccNumber         = static_cast<int> (apvts.getRawParameterValue ("ccNumber")->load());
     const int rootKey          = static_cast<int> (apvts.getRawParameterValue ("rootNote")->load());
-    const int baseOctave       = trackSnap.baseOctave;
+    const int baseOctave       = (tp.baseOctave != nullptr) ? static_cast<int> (std::round (tp.baseOctave->load())) : trackSnap.baseOctave;
     const auto scale           = static_cast<PulseForge::ScaleType> (static_cast<int> (apvts.getRawParameterValue ("scale")->load()));
     const auto mode            = trackSnap.mode;
     const auto role            = trackSnap.role;
     const auto arpDir          = trackSnap.arpDir;
-    const int arpOctaves       = trackSnap.arpOctaves;
-    const float globalGateMult = trackSnap.globalGate;
+    const int arpOctaves       = (tp.arpOctaves != nullptr) ? static_cast<int> (std::round (tp.arpOctaves->load())) : trackSnap.arpOctaves;
+    const float globalGateMult = (globalGateParam != nullptr) ? (globalGateParam->load() * 0.01f) : trackSnap.globalGate;
+    const bool harmonicOn      = (harmonicContextParam != nullptr) ? (harmonicContextParam->load() > 0.5f) : snap.harmonicContextEnabled;
     const bool isPreviewTrack  = (trackIdx == activeTrackIndex.load());
 
     // Check probability (100% always fires)
@@ -1233,7 +1253,7 @@ void PulseForgeAudioProcessor::triggerStepEventsForTrack (int trackIdx, int step
         const int curBar = currentTransportBar.load();
         const int baseNote = computeHarmonicStepMidiNote (trackIdx, stepIdx, step, rootMidi, scale,
                                                           curBar, snap.progressionIndex, trackSnap.genre,
-                                                          role, snap.harmonicContextEnabled, arpOctaves);
+                                                          role, harmonicOn, arpOctaves);
         notesToTrigger = PulseForge::buildChordVoicingNotes (baseNote, step, rootMidi, scale, role, liveTransposeSemitones);
     }
 
@@ -1506,7 +1526,9 @@ void PulseForgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     for (int t = 0; t < PulseForge::kNumTracks; ++t)
     {
         const auto& trackSnap = playbackSnap.tracks[static_cast<size_t>(t)];
-        if (trackSnap.muted)
+        const auto& tp        = trackParamPtrs[static_cast<size_t>(t)];
+        const bool isMuted    = (tp.muted != nullptr) ? (tp.muted->load() > 0.5f) : trackSnap.muted;
+        if (isMuted)
             continue;
 
         double baseStepPpq = 0.25;
@@ -1521,10 +1543,12 @@ void PulseForgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             default: baseStepPpq = 0.25;      break;
         }
 
-        const double trackTempoMult = PulseForge::getTempoRatioMultiplier (trackSnap.tempoRatioIdx);
-        const double stepLengthPpq = baseStepPpq / trackTempoMult;
+        const int liveRatioIdx      = (tp.tempoRatio != nullptr) ? static_cast<int> (std::round (tp.tempoRatio->load())) : trackSnap.tempoRatioIdx;
+        const float liveSwingPct    = (tp.swing != nullptr) ? tp.swing->load() : trackSnap.swing;
+        const double trackTempoMult = PulseForge::getTempoRatioMultiplier (liveRatioIdx);
+        const double stepLengthPpq  = baseStepPpq / trackTempoMult;
         const double stepDurationSamples = stepLengthPpq / ppqPerSample;
-        const double trackSwing = static_cast<double> (trackSnap.swing) * 0.01 * 0.42;
+        const double trackSwing     = static_cast<double> (liveSwingPct) * 0.01 * 0.42;
 
         for (int s = 0; s < numSamples; ++s)
         {
@@ -1583,16 +1607,20 @@ void PulseForgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 juce::File PulseForgeAudioProcessor::exportActivePatternToTempMidiFile()
 {
     const juce::ScopedLock sl (patternLock);
-    const auto& pat = getActivePattern();
-    const int numSteps   = juce::jlimit (1, PulseForge::kMaxSteps, static_cast<int> (apvts.getRawParameterValue ("numSteps")->load()));
-    const int midiChan   = static_cast<int> (apvts.getRawParameterValue ("midiChannel")->load());
+    const int activeT    = juce::jlimit (0, PulseForge::kNumTracks - 1, activeTrackIndex.load());
+    const auto& trk      = tracks[static_cast<size_t>(activeT)];
+    const auto& pat      = trk.pattern;
+    const juce::String pfx = "t" + juce::String (activeT) + "_";
+
+    const int numSteps   = juce::jlimit (1, PulseForge::kMaxSteps, trk.numSteps);
+    const int midiChan   = juce::jlimit (1, 16, static_cast<int> (std::round (apvts.getRawParameterValue (pfx + "midiChannel")->load())));
     const int rootKey    = static_cast<int> (apvts.getRawParameterValue ("rootNote")->load());
-    const int baseOctave = static_cast<int> (apvts.getRawParameterValue ("baseOctave")->load());
+    const int baseOctave = static_cast<int> (std::round (apvts.getRawParameterValue (pfx + "baseOctave")->load()));
     const auto scale     = static_cast<PulseForge::ScaleType> (static_cast<int> (apvts.getRawParameterValue ("scale")->load()));
-    const auto role      = static_cast<PulseForge::InstrumentRole> (static_cast<int> (apvts.getRawParameterValue ("role")->load()));
-    const float swingPct = apvts.getRawParameterValue ("swing")->load() * 0.01f * 0.42f;
+    const auto role      = static_cast<PulseForge::InstrumentRole> (static_cast<int> (std::round (apvts.getRawParameterValue (pfx + "role")->load())));
+    const float swingPct = apvts.getRawParameterValue (pfx + "swing")->load() * 0.01f * 0.42f;
     const float globalGateMult = apvts.getRawParameterValue ("globalGate")->load() * 0.01f;
-    const int tempoRatioIdx = static_cast<int> (apvts.getRawParameterValue ("tempoRatio")->load());
+    const int tempoRatioIdx = static_cast<int> (std::round (apvts.getRawParameterValue (pfx + "tempoRatio")->load()));
     const double tempoMult  = PulseForge::getTempoRatioMultiplier (tempoRatioIdx);
 
     const int rootMidi = (baseOctave + 1) * 12 + rootKey;
@@ -1928,17 +1956,25 @@ void PulseForgeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (int t = 0; t < PulseForge::kNumTracks; ++t)
     {
         const auto& trk = tracks[static_cast<size_t>(t)];
+        const auto& tp  = trackParamPtrs[static_cast<size_t>(t)];
+        const int liveMidiCh     = (tp.midiChannel != nullptr) ? juce::jlimit (1, 16, static_cast<int> (std::round (tp.midiChannel->load()))) : trk.midiChannel;
+        const bool liveMuted     = (tp.muted != nullptr)       ? (tp.muted->load() > 0.5f) : trk.muted;
+        const int liveBaseOct    = (tp.baseOctave != nullptr)  ? static_cast<int> (std::round (tp.baseOctave->load())) : trk.baseOctave;
+        const int liveArpOct     = (tp.arpOctaves != nullptr)  ? static_cast<int> (std::round (tp.arpOctaves->load())) : trk.arpOctaves;
+        const float liveSwing    = (tp.swing != nullptr)       ? tp.swing->load() : trk.swing;
+        const int liveRatio      = (tp.tempoRatio != nullptr)  ? static_cast<int> (std::round (tp.tempoRatio->load())) : trk.tempoRatioIdx;
+
         auto* trackXml = xml->createNewChildElement ("Track");
         trackXml->setAttribute ("index", t);
         trackXml->setAttribute ("name", trk.name);
-        trackXml->setAttribute ("midiChannel", trk.midiChannel);
-        trackXml->setAttribute ("muted", trk.muted);
+        trackXml->setAttribute ("midiChannel", liveMidiCh);
+        trackXml->setAttribute ("muted", liveMuted);
         trackXml->setAttribute ("genre", static_cast<int> (trk.genre));
         trackXml->setAttribute ("role", static_cast<int> (trk.role));
         trackXml->setAttribute ("mode", static_cast<int> (trk.mode));
         trackXml->setAttribute ("arpDir", static_cast<int> (trk.arpDir));
-        trackXml->setAttribute ("arpOctaves", trk.arpOctaves);
-        trackXml->setAttribute ("baseOctave", trk.baseOctave);
+        trackXml->setAttribute ("arpOctaves", liveArpOct);
+        trackXml->setAttribute ("baseOctave", liveBaseOct);
         trackXml->setAttribute ("rate", trk.rateIdx);
         trackXml->setAttribute ("numSteps", trk.numSteps);
         trackXml->setAttribute ("seed", static_cast<int> (trk.seed));
@@ -1946,8 +1982,8 @@ void PulseForgeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         trackXml->setAttribute ("sync", static_cast<double> (trk.syncopation));
         trackXml->setAttribute ("spice", static_cast<double> (trk.spice));
         trackXml->setAttribute ("range", static_cast<double> (trk.pitchRange));
-        trackXml->setAttribute ("swing", static_cast<double> (trk.swing));
-        trackXml->setAttribute ("ratio", trk.tempoRatioIdx);
+        trackXml->setAttribute ("swing", static_cast<double> (liveSwing));
+        trackXml->setAttribute ("ratio", liveRatio);
         trackXml->setAttribute ("expanded", trk.isExpanded);
         trackXml->setAttribute ("hwOut", trk.targetHwDevice);
         trackXml->setAttribute ("hasSavedPattern", trk.hasSavedPattern);
