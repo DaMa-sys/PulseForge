@@ -190,6 +190,7 @@ PulseForgeAudioProcessor::PulseForgeAudioProcessor()
         tp.baseOctave  = apvts.getRawParameterValue (pfx + "baseOctave");
         tp.arpOctaves  = apvts.getRawParameterValue (pfx + "arpOctaves");
         tp.tempoRatio  = apvts.getRawParameterValue (pfx + "tempoRatio");
+        tp.genre       = apvts.getRawParameterValue (pfx + "genre");
 
         // Register APVTS Listeners for true Bi-Directional GUI <-> Hardware Sync
         apvts.addParameterListener (pfx + "density", this);
@@ -691,6 +692,43 @@ void PulseForgeAudioProcessor::triggerNewProgression()
     updatePlaybackSnapshot();
 }
 
+bool PulseForgeAudioProcessor::isProgressionEnabled() const noexcept
+{
+    return (harmonicContextParam != nullptr) ? (harmonicContextParam->load() > 0.5f) : true;
+}
+
+PulseForge::GenreStyle PulseForgeAudioProcessor::getMasterProgressionGenre() const noexcept
+{
+    // All 3 tracks follow ONE unified composer progression governed by the first active (unmuted) track,
+    // falling back to Track 1 if all tracks are muted.
+    for (int t = 0; t < PulseForge::kNumTracks; ++t)
+    {
+        const auto& tp = trackParamPtrs[static_cast<size_t>(t)];
+        const bool muted = (tp.muted != nullptr) ? (tp.muted->load() > 0.5f) : false;
+        if (!muted && tp.genre != nullptr)
+        {
+            const int g = juce::jlimit (0, static_cast<int> (PulseForge::GenreStyle::Count) - 1,
+                                        static_cast<int> (std::round (tp.genre->load())));
+            return static_cast<PulseForge::GenreStyle> (g);
+        }
+    }
+
+    if (trackParamPtrs[0].genre != nullptr)
+    {
+        const int g = juce::jlimit (0, static_cast<int> (PulseForge::GenreStyle::Count) - 1,
+                                    static_cast<int> (std::round (trackParamPtrs[0].genre->load())));
+        return static_cast<PulseForge::GenreStyle> (g);
+    }
+    return tracks[0].genre;
+}
+
+juce::String PulseForgeAudioProcessor::getActiveProgressionLabel() const
+{
+    const auto g = getMasterProgressionGenre();
+    const int idx = globalProgressionIndex.load();
+    return juce::String (PulseForge::getGenreProgressionDef (g, idx).label);
+}
+
 void PulseForgeAudioProcessor::triggerGenerateTrack (int trackIdx)
 {
     trackIdx = juce::jlimit (0, PulseForge::kNumTracks - 1, trackIdx);
@@ -999,75 +1037,75 @@ int PulseForgeAudioProcessor::computeHarmonicStepMidiNote (int trackIdx, int ste
                                                           PulseForge::InstrumentRole role, bool harmonicContextOn,
                                                           int maxOctaveSpan) const
 {
-    // Se HARMONIC CONTEXT è disattivato: comportamento identico originale (golden standard)
+    juce::ignoreUnused (trackIdx);
+
+    // Se PROGRESSION è disattivato: comportamento 100% originale e puro (golden standard Acid 303 & artisti)
     if (!harmonicContextOn)
         return computeStepMidiNote (stepIdx, step, rootMidi, scale, maxOctaveSpan);
 
-    // Con HARMONIC CONTEXT ATTIVO:
-    // 1. Calcola la radice armonica dell'accordo della battuta corrente dal profilo di genere
-    const int chordRootSemiRaw = PulseForge::getGenreProgressionSemitone (genre, progIdx, globalBar);
-    const int chordRootSemi    = PulseForge::quantizeSemitoneToScale (chordRootSemiRaw, scale);
+    // Con PROGRESSION ATTIVO:
+    // Usa aritmetica diatonica per gradi di scala sul profilo del compositore/genere attivo,
+    // preservando al 100% il contorno melodico originale di ogni artista e con voice-leading fluido!
+    const PulseForge::ScaleType effScale = (scale == PulseForge::ScaleType::Chromatic)
+                                         ? PulseForge::ScaleType::MinorNatural
+                                         : scale;
+    const auto& scaleInts = PulseForge::getScaleIntervals (effScale);
+    const int scaleN = juce::jmax (1, static_cast<int> (scaleInts.size()));
 
-    // Intervalli della scala selezionata
-    const auto& scaleInts = PulseForge::getScaleIntervals (scale);
-    auto quantizeScale = [&scaleInts] (int s) -> int
+    // 1. Grado diatonico con segno dell'accordo corrente (es. 0=i, -2=VI, +2=III, -1=VII)
+    const int chordDeg = PulseForge::getGenreProgressionDegree (genre, progIdx, globalBar);
+
+    // 2. Grado melodico originale scritto dal generatore dell'artista per questo step
+    const int motifDeg = PulseForge::semitoneToScaleDegree (step.semitoneOffset, effScale);
+
+    int targetDeg = chordDeg;
+
+    if (role == PulseForge::InstrumentRole::PolyChordStab || role == PulseForge::InstrumentRole::HarmonyChords)
     {
-        if (scaleInts.empty()) return 0;
-        int oct = (s >= 0) ? (s / 12) : ((s - 11) / 12);
-        int rem = s - (oct * 12);
-        int best = scaleInts[0];
-        int bestDiff = 999;
-        for (int sc : scaleInts)
+        // Accordi sempre saldamente ancorati alla radice armonica della battuta: zero scontri bitonali
+        targetDeg = chordDeg;
+    }
+    else if (role == PulseForge::InstrumentRole::MonoBass || role == PulseForge::InstrumentRole::AcidLine)
+    {
+        // Preserva integralmente il riff/ostinato del compositore trasponendolo diatonicamente sull'accordo
+        targetDeg = chordDeg + motifDeg;
+
+        // Sul primo battito della battuta (step 0) di una bassline, ancora la tonica del riff alla radice dell'accordo
+        if (role == PulseForge::InstrumentRole::MonoBass && (stepIdx % 16 == 0) && std::abs (motifDeg) <= 1)
+            targetDeg = chordDeg;
+
+        // Voice-leading nel registro del basso: evita salti di +10 semitoni verso il registro medio
+        while (targetDeg > scaleN)       targetDeg -= scaleN;
+        while (targetDeg < -scaleN + 2)  targetDeg += scaleN;
+    }
+    else
+    {
+        // ClassicArp, LeadHook, ModularRatchet:
+        // Preserva 100% il contorno melodico e gli intervalli del profilo compositore trasposti nella scala
+        targetDeg = chordDeg + motifDeg;
+
+        // Su note lunghe che cadono su tempi forti (beat 1, 2, 3, 4), risolvi eventuali dissonanze di 2a
+        // verso la nota dell'accordo più vicina (3a o fondamentale) per zero scontri verticali
+        if (step.gate >= 0.90f && (stepIdx % 4 == 0) && scaleN >= 7)
         {
-            int diff = std::abs (sc - rem);
-            if (diff < bestDiff) { bestDiff = diff; best = sc; }
+            const int rel = ((targetDeg - chordDeg) % scaleN + scaleN) % scaleN;
+            if (rel == 1)
+                targetDeg += 1; // risolve la 2a sulla 3a dell'accordo
+            else if (rel == 5)
+                targetDeg -= 1; // risolve la 6a tesa sulla 5a dell'accordo
         }
-        return oct * 12 + best;
-    };
 
-    int noteOffsetFromScaleRoot = 0;
-
-    switch (step.harmonicFunc)
-    {
-        case PulseForge::HarmonicFunction::Root:
-            noteOffsetFromScaleRoot = chordRootSemi;
-            break;
-
-        case PulseForge::HarmonicFunction::Third:
-            noteOffsetFromScaleRoot = quantizeScale (chordRootSemi + 3);
-            break;
-
-        case PulseForge::HarmonicFunction::Fifth:
-            noteOffsetFromScaleRoot = quantizeScale (chordRootSemi + 7);
-            break;
-
-        case PulseForge::HarmonicFunction::Seventh:
-            noteOffsetFromScaleRoot = quantizeScale (chordRootSemi + 10);
-            break;
-
-        case PulseForge::HarmonicFunction::Ninth:
-            noteOffsetFromScaleRoot = quantizeScale (chordRootSemi + 14);
-            break;
-
-        case PulseForge::HarmonicFunction::Eleventh:
-            noteOffsetFromScaleRoot = quantizeScale (chordRootSemi + 17);
-            break;
-
-        case PulseForge::HarmonicFunction::OctavePop:
-            noteOffsetFromScaleRoot = chordRootSemi + ((maxOctaveSpan > 1) ? 12 : 0);
-            break;
-
-        case PulseForge::HarmonicFunction::Passing:
-        case PulseForge::HarmonicFunction::Tension:
-        default:
-            noteOffsetFromScaleRoot = quantizeScale (chordRootSemi + step.semitoneOffset);
-            break;
+        // Mantieni la melodia comodamente nella tessitura centrale senza salire fuori estensione
+        while (targetDeg > scaleN + 4)   targetDeg -= scaleN;
+        while (targetDeg < -scaleN + 2)  targetDeg += scaleN;
     }
 
-    // baseOctave imposta direttamente l'ottava base (rootMidi); arpOctaves delimita il massimo salto di ottave
+    const int noteOffsetFromScaleRoot = PulseForge::scaleDegreeToSemitone (targetDeg, effScale);
+
+    // baseOctave imposta l'ottava base (rootMidi); arpOctaves delimita il massimo salto di ottave
     const int maxOctJump = juce::jmax (0, maxOctaveSpan - 1);
     const int clampedOct = juce::jlimit (-maxOctJump, maxOctJump, step.octaveShift);
-    const int finalNote = rootMidi + noteOffsetFromScaleRoot + (clampedOct * 12) + liveTransposeSemitones;
+    const int finalNote  = rootMidi + noteOffsetFromScaleRoot + (clampedOct * 12) + liveTransposeSemitones;
     return juce::jlimit (12, 115, finalNote);
 }
 
@@ -1251,10 +1289,15 @@ void PulseForgeAudioProcessor::triggerStepEventsForTrack (int trackIdx, int step
     else
     {
         const int curBar = currentTransportBar.load();
+        const auto masterGenre = getMasterProgressionGenre();
+        const auto& hStyle = PulseForge::getGenreHarmonicStyle (masterGenre);
         const int baseNote = computeHarmonicStepMidiNote (trackIdx, stepIdx, step, rootMidi, scale,
-                                                          curBar, snap.progressionIndex, trackSnap.genre,
+                                                          curBar, snap.progressionIndex, masterGenre,
                                                           role, harmonicOn, arpOctaves);
-        notesToTrigger = PulseForge::buildChordVoicingNotes (baseNote, step, rootMidi, scale, role, liveTransposeSemitones);
+        notesToTrigger = PulseForge::buildChordVoicingNotes (baseNote, step, rootMidi, scale, role,
+                                                             liveTransposeSemitones,
+                                                             harmonicOn ? hStyle.preferredChordType : -1,
+                                                             harmonicOn && hStyle.smoothVoiceLeading);
     }
 
     const int vel = juce::jlimit (1, 127, step.accent ? juce::jmax (step.velocity, 120) : step.velocity);
@@ -1638,14 +1681,18 @@ juce::File PulseForgeAudioProcessor::exportActivePatternToTempMidiFile()
         const double swingOffsetTicks = (i % 2 == 1) ? (stepTicks * swingPct) : 0.0;
         const double startTick = i * stepTicks + swingOffsetTicks;
         const int vel = juce::jlimit (1, 127, step.accent ? juce::jmax (step.velocity, 120) : step.velocity);
-        const bool harmOn = (apvts.getRawParameterValue ("harmonicContext") != nullptr)
-                          ? (apvts.getRawParameterValue ("harmonicContext")->load() > 0.5f) : true;
+        const bool harmOn = isProgressionEnabled();
+        const auto masterGenre = getMasterProgressionGenre();
+        const auto& hStyle = PulseForge::getGenreHarmonicStyle (masterGenre);
         const int bar = (i / 16) % 8;
-        const int baseNote = computeHarmonicStepMidiNote (activeTrackIndex.load(), i, step, rootMidi, scale,
+        const int baseNote = computeHarmonicStepMidiNote (activeT, i, step, rootMidi, scale,
                                                           bar, globalProgressionIndex.load(),
-                                                          tracks[static_cast<size_t>(activeTrackIndex.load())].genre,
+                                                          masterGenre,
                                                           role, harmOn);
-        const std::vector<int> stepNotes = PulseForge::buildChordVoicingNotes (baseNote, step, rootMidi, scale, role, liveTransposeSemitones);
+        const std::vector<int> stepNotes = PulseForge::buildChordVoicingNotes (baseNote, step, rootMidi, scale, role,
+                                                                               liveTransposeSemitones,
+                                                                               harmOn ? hStyle.preferredChordType : -1,
+                                                                               harmOn && hStyle.smoothVoiceLeading);
 
         const int ratchets = juce::jlimit (1, 4, step.ratchet);
         if (ratchets > 1 && !step.slide)
@@ -1948,6 +1995,7 @@ void PulseForgeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
 
     xml->setAttribute ("activeTrack", activeTrackIndex.load());
+    xml->setAttribute ("globalProgressionIndex", globalProgressionIndex.load());
     {
         const juce::ScopedLock msl (midiOutLock);
         xml->setAttribute ("hwMidiOuts", enabledHardwareMidiNames.joinIntoString (";;"));
@@ -2043,6 +2091,7 @@ void PulseForgeAudioProcessor::setStateInformation (const void* data, int sizeIn
         const juce::ScopedLock sl (patternLock);
         activeTrackIndex.store (juce::jlimit (0, PulseForge::kNumTracks - 1,
                                               xmlState->getIntAttribute ("activeTrack", xmlState->getIntAttribute ("activeSlot", 0))));
+        globalProgressionIndex.store (juce::jlimit (0, 7, xmlState->getIntAttribute ("globalProgressionIndex", 0)));
 
         const juce::String hwMidiStr = xmlState->getStringAttribute ("hwMidiOuts", xmlState->getStringAttribute ("hwMidiOut", ""));
         if (hwMidiStr.isNotEmpty() && hwMidiStr != "None (DAW MIDI Out)")

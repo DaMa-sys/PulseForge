@@ -830,16 +830,28 @@ private:
                 g.setColour (juce::Colours::white.withAlpha (0.60f));
                 g.drawHorizontalLine (static_cast<int> (innerPill.getY() + 0.5f), innerPill.getX() + 2.0f, innerPill.getRight() - 2.0f);
 
-                // Note Name Badge
+                // Note Name Badge (matches live progression bar when PROGRESSION is ON, raw pattern when OFF)
                 juce::String noteName;
+                const bool progOn = processor.isProgressionEnabled();
+                const auto masterGenre = processor.getMasterProgressionGenre();
+                const int curBar = processor.getCurrentTransportBar();
+                const int progIdx = processor.getGlobalProgressionIndex();
+                const int liveNote = progOn
+                                   ? processor.computeHarmonicStepMidiNote (trackIndex, i, step, rootMidi, scale,
+                                                                            curBar, progIdx, masterGenre,
+                                                                            track.role, true, curArpOct)
+                                   : processor.computeStepMidiNote (i, step, rootMidi, scale, curArpOct);
+
                 if (track.role == PulseForge::InstrumentRole::HarmonyChords || track.role == PulseForge::InstrumentRole::PolyChordStab || step.chordType > 0)
                 {
-                    noteName = PulseForge::getChordBadgeName (rootMidi, step, scale, track.role);
+                    const auto& hStyle = PulseForge::getGenreHarmonicStyle (masterGenre);
+                    noteName = PulseForge::getChordBadgeName (rootMidi, step, scale, track.role,
+                                                              progOn ? liveNote : -1,
+                                                              progOn ? hStyle.preferredChordType : -1);
                 }
                 else
                 {
-                    const int noteNum = processor.computeStepMidiNote (i, step, rootMidi, scale, curArpOct);
-                    noteName = PulseForge::getMidiNoteName (noteNum);
+                    noteName = PulseForge::getMidiNoteName (liveNote);
                 }
 
                 // Pure deep black text on stark white pad for maximum legibility!

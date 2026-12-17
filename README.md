@@ -45,7 +45,8 @@ PulseForge features a custom **Soft-UI claymorphism / tactile membrane** interfa
 ### 2. Algorithmic Composition Generator & 15 Artist Profiles
 - **Multi-Genre Styles & Artist Profiles**: Bicep, Jon Hopkins, Stephan Bodzin, Nils Frahm, Bonobo, Floating Points, Moderat, Kiasmos, Four Tet, Tale Of Us, Ben Böhmer, Boards Of Canada, Max Cooper, deadmau5, Tycho, plus authentic Acid 303, Techno, and Ambient.
 - **Instrument Roles**: Basslines, Leads, Arpeggiated Plucks, Chords, Countermelodies, and Texture Pads.
-- **Shared Harmonic Context**: Global 8-bar harmonic progression engine coordinating Bass, Arp, and Chord tracks with intelligent voice-leading, register separation, and clash prevention.
+- **Composer-Coherent Progression Engine (ON/OFF)**: Toggleable global 8-bar harmonic progression engine with 8 authentic diatonic progressions per composer/genre profile, smooth voice-leading (`≤ 7` semitones), genre-specific chord voicings, and 100% melodic contour preservation (or instant 1-click bypass to raw loops).
+- **Strict Isolated MIDI Channels (1–16)**: Per-track live atomic MIDI channel routing for zero crosstalk across multiple hardware synths.
 - **Track Snapshot Memory (Save / Recall)**: Hold button for 1 second (or right-click) to save the current sequence into memory; click once to recall and restore the saved pattern anytime. Full OLED `[S]` indicator integration and DAW state persistence.
 - **Algorithmic Density & Syncopation**: Control note density, rhythmic syncopation, octave jump probability, and musical accents.
 - **Scale Re-Quantization**: Change key or scale in real-time while preserving harmonic coherence across all active sequencers.

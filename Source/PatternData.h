@@ -280,7 +280,9 @@ inline int semitoneToScaleDegree (int semitone, ScaleType scale)
 
 inline std::vector<int> buildChordVoicingNotes (int baseNote, const StepData& step,
                                                int rootMidi, ScaleType scale,
-                                               InstrumentRole role, int liveTranspose = 0)
+                                               InstrumentRole role, int liveTranspose = 0,
+                                               int overrideChordType = -1,
+                                               bool applyVoiceLeading = false)
 {
     std::vector<int> notes;
     notes.push_back (baseNote);
@@ -288,20 +290,25 @@ inline std::vector<int> buildChordVoicingNotes (int baseNote, const StepData& st
     if (role != InstrumentRole::PolyChordStab && role != InstrumentRole::HarmonyChords && step.chordType == 0)
         return notes;
 
-    const int deg = semitoneToScaleDegree (step.semitoneOffset, scale);
-    const int octBase = rootMidi + (step.octaveShift * 12) + liveTranspose;
+    // Build chord strictly from baseNote (the actual active chord root of the bar!)
+    // so harmonic progressions NEVER produce bitonal clashes against old step.semitoneOffset.
+    const ScaleType effScale = (scale == ScaleType::Chromatic) ? ScaleType::MinorNatural : scale;
+    const int tonicBase = rootMidi + liveTranspose;
+    const int pitchFromTonic = baseNote - tonicBase;
+    const int deg = semitoneToScaleDegree (pitchFromTonic, effScale);
 
-    const int r = scaleDegreeToSemitone (deg, scale);
-    const int rootPitch    = octBase + r;
-    const int fourthPitch  = octBase + scaleDegreeToSemitone (deg + 3, scale);
-    const int fifthPitch   = octBase + scaleDegreeToSemitone (deg + 4, scale);
-    const int seventhPitch = octBase + scaleDegreeToSemitone (deg + 6, scale);
-    const int thirdPitch   = octBase + scaleDegreeToSemitone (deg + 2, scale);
-    const int ninthPitch   = octBase + scaleDegreeToSemitone (deg + 8, scale);
-    const int eleventhPitch= octBase + scaleDegreeToSemitone (deg + 10, scale);
-    const int thirteenthPitch = octBase + scaleDegreeToSemitone (deg + 12, scale);
+    const int rootPitch       = tonicBase + scaleDegreeToSemitone (deg, effScale);
+    const int thirdPitch      = tonicBase + scaleDegreeToSemitone (deg + 2, effScale);
+    const int fourthPitch     = tonicBase + scaleDegreeToSemitone (deg + 3, effScale);
+    const int fifthPitch      = tonicBase + scaleDegreeToSemitone (deg + 4, effScale);
+    const int seventhPitch    = tonicBase + scaleDegreeToSemitone (deg + 6, effScale);
+    const int ninthPitch      = tonicBase + scaleDegreeToSemitone (deg + 8, effScale);
+    const int eleventhPitch   = tonicBase + scaleDegreeToSemitone (deg + 10, effScale);
+    const int thirteenthPitch = tonicBase + scaleDegreeToSemitone (deg + 12, effScale);
 
-    const int cType = step.chordType;
+    notes[0] = juce::jlimit (12, 115, rootPitch);
+
+    const int cType = (step.chordType > 0) ? step.chordType : ((overrideChordType > 0) ? overrideChordType : 0);
 
     if (cType == 1)
     {
@@ -318,14 +325,14 @@ inline std::vector<int> buildChordVoicingNotes (int baseNote, const StepData& st
     }
     else if (cType == 3)
     {
-        // Drop-2 7th: Root in bass + 5th + 7th (mid) + 3rd (octave up)
+        // Drop-2 7th: Root + 5th + 7th + 3rd (octave up)
         notes.push_back (juce::jlimit (12, 115, fifthPitch));
         notes.push_back (juce::jlimit (12, 115, seventhPitch));
         notes.push_back (juce::jlimit (12, 115, thirdPitch + 12));
     }
     else if (cType == 5)
     {
-        // Ambient 11th Modal Voicing (PML / Melodic Techno / Atmospheric):
+        // Ambient 11th Modal Voicing (PML / Melodic Techno / Burial / Laoum):
         // Root + 5th + 7th + 9th + 11th shimmer
         notes.push_back (juce::jlimit (12, 115, fifthPitch));
         notes.push_back (juce::jlimit (12, 115, seventhPitch));
@@ -334,7 +341,7 @@ inline std::vector<int> buildChordVoicingNotes (int baseNote, const StepData& st
     }
     else if (cType == 6)
     {
-        // Soulful 6/9 / 13th Voicing (Steely Dan / Neo-Soul / French House):
+        // Soulful 6/9 / 13th Voicing (Bonobo / Neo-Soul / French House):
         // Root + 5th + 9th + 3rd (octave up) + 13th (octave up)
         notes.push_back (juce::jlimit (12, 115, fifthPitch));
         notes.push_back (juce::jlimit (12, 115, ninthPitch));
@@ -368,29 +375,50 @@ inline std::vector<int> buildChordVoicingNotes (int baseNote, const StepData& st
         notes.push_back (juce::jlimit (12, 115, seventhPitch + 12));
     }
 
+    if (applyVoiceLeading && notes.size() >= 3)
+    {
+        // Smooth studio voice-leading: keep chord voices inside a tight, musical mid-register
+        // window so consecutive chords glide by 1-2 semitones without jumping octaves or
+        // colliding with the bass register below.
+        const int lowBound  = juce::jlimit (36, 72, tonicBase + 4);
+        const int highBound = juce::jlimit (lowBound + 15, 96, tonicBase + 22);
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            int n = notes[i];
+            while (n < lowBound)  n += 12;
+            while (n > highBound) n -= 12;
+            notes[i] = juce::jlimit (12, 115, n);
+        }
+    }
+
     std::sort (notes.begin(), notes.end());
     notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
     return notes;
 }
 
-inline juce::String getChordBadgeName (int rootMidi, const StepData& step, ScaleType scale, InstrumentRole role)
+inline juce::String getChordBadgeName (int rootMidi, const StepData& step, ScaleType scale, InstrumentRole role,
+                                       int overrideBaseNote = -1, int overrideChordType = -1)
 {
+    juce::ignoreUnused (role);
     static const char* noteNames[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-    const int baseNote = rootMidi + quantizeSemitoneToScale (step.semitoneOffset, scale) + (step.octaveShift * 12);
+    const ScaleType effScale = (scale == ScaleType::Chromatic) ? ScaleType::MinorNatural : scale;
+    const int baseNote = (overrideBaseNote >= 0)
+                       ? overrideBaseNote
+                       : (rootMidi + quantizeSemitoneToScale (step.semitoneOffset, scale) + (step.octaveShift * 12));
     const int rootIdx = ((baseNote % 12) + 12) % 12;
     const juce::String rName = noteNames[rootIdx];
 
-    const int deg = semitoneToScaleDegree (step.semitoneOffset, scale);
-    const int r = scaleDegreeToSemitone (deg, scale);
-    const int thirdInterval   = scaleDegreeToSemitone (deg + 2, scale) - r;
-    const int fifthInterval   = scaleDegreeToSemitone (deg + 4, scale) - r;
-    const int seventhInterval = scaleDegreeToSemitone (deg + 6, scale) - r;
+    const int deg = semitoneToScaleDegree (baseNote - rootMidi, effScale);
+    const int r = scaleDegreeToSemitone (deg, effScale);
+    const int thirdInterval   = scaleDegreeToSemitone (deg + 2, effScale) - r;
+    const int fifthInterval   = scaleDegreeToSemitone (deg + 4, effScale) - r;
+    const int seventhInterval = scaleDegreeToSemitone (deg + 6, effScale) - r;
 
     const bool isMinor = (thirdInterval == 3);
     const bool isDim = (isMinor && fifthInterval == 6);
 
     juce::String suffix = "m9";
-    const int cType = step.chordType;
+    const int cType = (step.chordType > 0) ? step.chordType : ((overrideChordType > 0) ? overrideChordType : 0);
 
     if (cType == 1)
     {

@@ -33,11 +33,17 @@ private:
     juce::ComboBox rootBox;
 
     juce::TextButton trioGenBtn         { "TRIO HARMONIZE" };
-    juce::TextButton newProgBtn         { "NEW PROGRESSION" };
-    juce::TextButton harmonicContextBtn { "HARMONIC CONTEXT" };
+    juce::TextButton harmonicContextBtn { "PROGRESSION" };
+    juce::TextButton newProgBtn         { "P1 · i-III-iv-i" };
     juce::TextButton runBtn             { "FREE RUN" };
     juce::TextButton previewBtn         { "PREVIEW SYNTH" };
     juce::TextButton dragMidiBtn        { "DRAG MIDI" };
+
+    void updateProgressionControls();
+    bool lastProgEnabled = true;
+    int lastProgIdx = -1;
+    int lastProgGenre = -1;
+    int lastProgBar = -1;
 
     // Attachments
     using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;

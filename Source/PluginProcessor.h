@@ -92,6 +92,11 @@ public:
     void triggerRotateTrack (int trackIdx, int delta);
     void triggerGenerateTrio();
     void triggerNewProgression();
+    int getGlobalProgressionIndex() const noexcept { return globalProgressionIndex.load(); }
+    int getCurrentTransportBar() const noexcept { return currentTransportBar.load(); }
+    bool isProgressionEnabled() const noexcept;
+    PulseForge::GenreStyle getMasterProgressionGenre() const noexcept;
+    juce::String getActiveProgressionLabel() const;
     void updateTrackComplexity (int trackIdx, float newComplexity);
     bool triggerLoadFromUserSamplesLibrary();
     bool triggerLoadSpecificMidiFile (const juce::File& file);
@@ -222,6 +227,7 @@ private:
         std::atomic<float>* baseOctave  = nullptr;
         std::atomic<float>* arpOctaves  = nullptr;
         std::atomic<float>* tempoRatio  = nullptr;
+        std::atomic<float>* genre       = nullptr;
     };
     std::array<TrackParamPtrs, PulseForge::kNumTracks> trackParamPtrs {};
     std::atomic<float>* globalGateParam      = nullptr;

@@ -33,19 +33,31 @@ PulseForgeAudioProcessorEditor::PulseForgeAudioProcessorEditor (PulseForgeAudioP
     };
     addAndMakeVisible (trioGenBtn);
 
+    harmonicContextBtn.setClickingTogglesState (true);
+    harmonicContextBtn.setLookAndFeel (&customLookAndFeel);
+    harmonicContextBtn.setTooltip ("Attiva o disattiva la progressione armonica a 8 battute coerente col profilo artista/genere selezionato");
+    harmonicContextBtn.onClick = [this]()
+    {
+        updateProgressionControls();
+        for (auto& s : strips)
+            if (s != nullptr) s->repaint();
+        repaint();
+    };
+    addAndMakeVisible (harmonicContextBtn);
+
     newProgBtn.setLookAndFeel (&customLookAndFeel);
-    newProgBtn.setTooltip ("Advance to Next 8-Bar Chord Progression without regenerating rhythms");
+    newProgBtn.setTooltip ("Cambia la progressione a 8 battute (1-8) del profilo compositore/genere selezionato senza cambiare i ritmi");
     newProgBtn.onClick = [this]()
     {
+        if (!audioProcessor.isProgressionEnabled())
+            return;
         audioProcessor.triggerNewProgression();
+        updateProgressionControls();
+        for (auto& s : strips)
+            if (s != nullptr) s->repaint();
         repaint();
     };
     addAndMakeVisible (newProgBtn);
-
-    harmonicContextBtn.setClickingTogglesState (true);
-    harmonicContextBtn.setLookAndFeel (&customLookAndFeel);
-    harmonicContextBtn.setTooltip ("Lock all 3 tracks to a unified 8-bar harmonic progression and voice-leading");
-    addAndMakeVisible (harmonicContextBtn);
 
     runBtn.setClickingTogglesState (true);
     runBtn.setLookAndFeel (&customLookAndFeel);
@@ -106,6 +118,7 @@ PulseForgeAudioProcessorEditor::PulseForgeAudioProcessorEditor (PulseForgeAudioP
         juce::MessageManager::callAsync ([this]() { repaint(); });
     };
 
+    updateProgressionControls();
     setSize (1180, 528);
     startTimerHz (60);
 }
@@ -196,9 +209,27 @@ void PulseForgeAudioProcessorEditor::paint (juce::Graphics& g)
     const int footerY = getHeight() - 22;
     const double bpm = audioProcessor.getCurrentHostBpm();
     const bool isPlaying = audioProcessor.isTransportRunning();
+    const bool progOn = audioProcessor.isProgressionEnabled();
+    const auto masterGenre = audioProcessor.getMasterProgressionGenre();
+    const int progIdx = audioProcessor.getGlobalProgressionIndex();
+    const int curBar = audioProcessor.getCurrentTransportBar();
+    const auto scale = static_cast<PulseForge::ScaleType> (static_cast<int> (audioProcessor.apvts.getRawParameterValue ("scale")->load()));
 
-    juce::String status = "PulseForge v1.0 | 3-Track Generative Engine (Bass / Arp / Chords) | Ableton Live Sync: "
-                        + juce::String (bpm, 1) + " BPM (" + (isPlaying ? "RUNNING" : "STOPPED") + ")";
+    juce::String progTelemetry;
+    if (progOn)
+    {
+        const auto& hStyle = PulseForge::getGenreHarmonicStyle (masterGenre);
+        const auto& pDef   = PulseForge::getGenreProgressionDef (masterGenre, progIdx);
+        const char* curChordRoman = PulseForge::getDegreeRomanLabel (pDef.degrees[curBar], scale);
+        progTelemetry = " | PROG: " + juce::String (hStyle.shortArtistName) + " [" + juce::String (progIdx + 1) + "/8] "
+                      + juce::String (pDef.label) + " (Bar " + juce::String (curBar + 1) + "/8: " + juce::String (curChordRoman) + ")";
+    }
+    else
+    {
+        progTelemetry = " | PROG: OFF (Raw Loop)";
+    }
+
+    juce::String status = "PulseForge | Sync: " + juce::String (bpm, 1) + " BPM (" + (isPlaying ? "RUN" : "STOP") + ")" + progTelemetry;
 
     g.setColour (TEXT_LABEL);
     g.setFont (montserratSemiBold (10.0f, 0.04f));
@@ -242,11 +273,11 @@ void PulseForgeAudioProcessorEditor::resized()
     trioGenBtn.setBounds (x, headY, 126, headH);
     x += 132;
 
-    newProgBtn.setBounds (x, headY, 134, headH);
-    x += 140;
+    harmonicContextBtn.setBounds (x, headY, 116, headH);
+    x += 122;
 
-    harmonicContextBtn.setBounds (x, headY, 138, headH);
-    x += 144;
+    newProgBtn.setBounds (x, headY, 156, headH);
+    x += 162;
 
     runBtn.setBounds (x, headY, 78, headH);
     x += 84;
@@ -271,8 +302,50 @@ void PulseForgeAudioProcessorEditor::resized()
 }
 
 
+void PulseForgeAudioProcessorEditor::updateProgressionControls()
+{
+    const bool progOn = audioProcessor.isProgressionEnabled();
+    const auto masterGenre = audioProcessor.getMasterProgressionGenre();
+    const int progIdx = audioProcessor.getGlobalProgressionIndex();
+    const int curBar = audioProcessor.getCurrentTransportBar();
+
+    if (progOn != lastProgEnabled || progIdx != lastProgIdx || static_cast<int> (masterGenre) != lastProgGenre)
+    {
+        lastProgEnabled = progOn;
+        lastProgIdx     = progIdx;
+        lastProgGenre   = static_cast<int> (masterGenre);
+
+        newProgBtn.setEnabled (progOn);
+        newProgBtn.setAlpha (progOn ? 1.0f : 0.42f);
+
+        if (progOn)
+        {
+            const auto& pDef = PulseForge::getGenreProgressionDef (masterGenre, progIdx);
+            newProgBtn.setButtonText ("P" + juce::String (progIdx + 1) + ": " + juce::String (pDef.label));
+        }
+        else
+        {
+            newProgBtn.setButtonText ("PROG: OFF");
+        }
+        repaint (16, getHeight() - 26, getWidth() - 32, 24);
+    }
+
+    if (curBar != lastProgBar)
+    {
+        lastProgBar = curBar;
+        if (progOn)
+        {
+            for (auto& s : strips)
+                if (s != nullptr) s->repaint();
+            repaint (16, getHeight() - 26, getWidth() - 32, 24);
+        }
+    }
+}
+
 void PulseForgeAudioProcessorEditor::timerCallback()
 {
+    updateProgressionControls();
+
     for (auto& s : strips)
     {
         if (s != nullptr)

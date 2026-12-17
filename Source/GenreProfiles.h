@@ -189,173 +189,242 @@ inline const GenreProfile& getGenreProfile (GenreStyle genre)
 }
 
 //==============================================================================
-// Dizionario Master delle 8 Progressioni Armoniche (8 Battute) per Genere
+// Dizionario Master delle 8 Progressioni Armoniche (8 Battute) per Compositore/Genere
+// Gradi diatonici con segno per voice-leading fluido:
+//   0 = i/I, +1 = ii/bII, +2 = III/iii, +3 = iv/IV, -3 = v/V (basso), -2 = VI/vi, -1 = VII/bVII
 //==============================================================================
-inline int getGenreProgressionSemitone (GenreStyle genre, int progIdx, int bar)
+struct GenreProgressionDef
+{
+    const char* label;
+    int degrees[8];
+};
+
+struct GenreHarmonicStyle
+{
+    const char* shortArtistName;
+    int preferredChordType;   // 1=5th, 2=Add9, 3=7th, 4=Open9th, 5=11th, 6=6/9, 7=Quartal
+    bool pedalAnchoredArp;    // true = arp/ostinato resta più ancorato alla tonica/pedale del profilo
+    bool smoothVoiceLeading;  // true = voice-leading stretto per gli accordi
+};
+
+inline const GenreHarmonicStyle& getGenreHarmonicStyle (GenreStyle genre)
+{
+    static const GenreHarmonicStyle styles[static_cast<int> (GenreStyle::Count)] = {
+        { "Classic House", 3, false, true }, // 0: Deep/Chicago 7th & 9th stabs
+        { "Acid 303",      1, true,  true }, // 1: Dark Power 5th / Phrygian pedal
+        { "Italo / EDM",   2, false, true }, // 2: Add9 / crisp synth anthem
+        { "Fisher",        1, true,  true }, // 3: Club Tech House minimal pedal
+        { "Kalkbrenner",   2, false, true }, // 4: Berlin Melodic Techno open add9
+        { "Disclosure",    3, false, true }, // 5: UK Garage soulful m7/m9
+        { "Fred again..",  4, false, true }, // 6: Emotional UK lush open 9th/maj7
+        { "Bonobo",        6, false, true }, // 7: Organic Downtempo warm 6/9 & 9th
+        { "Kiasmos",       2, true,  true }, // 8: Minimalist neo-classical felt add9
+        { "Bodzin",        2, true,  true }, // 9: Moog Melodic Drive open add9/5th
+        { "Burial",        5, false, true }, // 10: Untrue dark ambient m11/m9
+        { "Laoum",         5, false, true }  // 11: Emotive Modular cinematic 11th
+    };
+
+    int idx = static_cast<int> (genre);
+    if (idx < 0 || idx >= static_cast<int> (GenreStyle::Count))
+        idx = 0;
+    return styles[idx];
+}
+
+inline const GenreProgressionDef& getGenreProgressionDef (GenreStyle genre, int progIdx)
 {
     progIdx = ((progIdx % 8) + 8) % 8;
-    bar = ((bar % 8) + 8) % 8;
 
-    // 0: Classic House (Chicago / Deep)
-    static const int kHouseProg[8][8] = {
-        {  0,  0,  3,  3,  5,  5,  0,  0 }, // i -> bIII -> iv -> i
-        {  0,  0, 10, 10,  0,  0, 10, 10 }, // i -> b7 -> i -> b7
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  3,  3,  8,  8,  7,  7 }, // i -> bIII -> VI -> v
-        {  0,  0,  0,  0,  5,  5, 10, 10 }, // i -> iv -> b7
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  7,  7,  5,  5,  0,  0 }  // i -> v -> iv -> i
+    // 0: Classic House (Chicago / Deep 90s — Dorian & soulful minor vamps)
+    static const GenreProgressionDef kHouseProg[8] = {
+        { "i-III-iv-i",   {  0,  0,  2,  2,  3,  3,  0,  0 } },
+        { "i-VII-i-VII",  {  0,  0, -1, -1,  0,  0, -1, -1 } },
+        { "i-iv-v-i",     {  0,  0,  3,  3,  4,  4,  0,  0 } },
+        { "i-VI-VII-i",   {  0,  0, -2, -2, -1, -1,  0,  0 } },
+        { "i-ii-iv-i",    {  0,  0,  1,  1,  3,  3,  0,  0 } },
+        { "i-i-iv-VII",   {  0,  0,  0,  0,  3,  3, -1, -1 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-v-iv-i",     {  0,  0,  4,  4,  3,  3,  0,  0 } }
     };
 
-    // 1: Acid 303 (Trance / Phrygian Ostinato)
-    static const int kAcidProg[8][8] = {
-        {  0,  0,  0,  0,  1,  1,  0,  0 }, // i -> bII -> i (Phrygian)
-        {  0,  0,  0,  0, 10, 10,  0,  0 }, // i -> b7 -> i
-        {  0,  0,  3,  3,  0,  0,  1,  1 }, // i -> b3 -> i -> bII
-        {  0,  0,  0,  0,  0,  0,  7,  7 }, // i pedal -> v
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  0,  0,  8,  8, 10, 10 }, // i -> VI -> VII
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  0,  0,  0,  0,  0,  0 }  // Pure Tonic Drone
+    // 1: Acid 303 (TB-303 — hypnotic pedal & Phrygian bII tension)
+    static const GenreProgressionDef kAcidProg[8] = {
+        { "i-i-bII-i",    {  0,  0,  0,  0,  1,  1,  0,  0 } },
+        { "i-i-VII-i",    {  0,  0,  0,  0, -1, -1,  0,  0 } },
+        { "i-i-i-bII",    {  0,  0,  0,  0,  0,  0,  1,  1 } },
+        { "i-III-i-bII",  {  0,  0,  2,  2,  0,  0,  1,  1 } },
+        { "i-i-i-v",      {  0,  0,  0,  0,  0,  0, -3, -3 } },
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i Pedal 303",  {  0,  0,  0,  0,  0,  0,  0,  0 } }
     };
 
-    // 2: Italo Disco / Festival EDM
-    static const int kEdmProg[8][8] = {
-        {  0,  0,  8,  8,  3,  3, 10, 10 }, // i -> VI -> III -> VII
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  5,  5,  8,  8,  7,  7 }, // i -> iv -> VI -> v
-        {  8,  8, 10, 10,  0,  0,  0,  0 }, // VI -> VII -> i -> i
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> VII -> VI -> VII
-        {  0,  0,  3,  3,  5,  5, 10, 10 }, // i -> III -> iv -> VII
-        {  5,  5,  7,  7,  0,  0,  0,  0 }, // IV -> V -> vi -> vi
-        {  0,  0,  0,  0,  8,  8, 10, 10 }  // Tonic Drone -> VI -> VII
+    // 2: Italo Disco / Festival EDM (Moroder & soaring synthwave anthems)
+    static const GenreProgressionDef kEdmProg[8] = {
+        { "i-VI-III-VII", {  0,  0, -2, -2,  2,  2, -1, -1 } },
+        { "i-VI-VII-i",   {  0,  0, -2, -2, -1, -1,  0,  0 } },
+        { "VI-VII-i-i",   { -2, -2, -1, -1,  0,  0,  0,  0 } },
+        { "i-iv-VI-v",    {  0,  0, -4, -4, -2, -2, -3, -3 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-III-iv-VII", {  0,  0,  2,  2,  3,  3, -1, -1 } },
+        { "iv-v-i-i",     {  3,  3,  4,  4,  0,  0,  0,  0 } },
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } }
     };
 
-    // 3: Fisher Tech House
-    static const int kFisherProg[8][8] = {
-        {  0,  0, 10, 10,  0,  0, 10, 10 }, // i -> b7 -> i -> b7
-        {  0,  0,  3,  3,  5,  5,  0,  0 }, // i -> bIII -> iv -> i
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  3,  3,  0,  0, -2, -2 }, // i -> bIII -> i -> b7
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  7,  7,  5,  5,  0,  0 }, // i -> v -> iv -> i
-        {  0,  0,  0,  0,  5,  5, 10, 10 }  // i drone -> iv -> b7
+    // 3: Fisher (Tech House — club-locked minimal 1-chord & 2-chord grooves)
+    static const GenreProgressionDef kFisherProg[8] = {
+        { "i-i-i-VII",    {  0,  0,  0,  0,  0,  0, -1, -1 } },
+        { "i-VII-i-VII",  {  0,  0, -1, -1,  0,  0, -1, -1 } },
+        { "i-i-III-i",    {  0,  0,  0,  0,  2,  2,  0,  0 } },
+        { "i-i-iv-i",     {  0,  0,  0,  0,  3,  3,  0,  0 } },
+        { "i-III-i-VII",  {  0,  0,  2,  2,  0,  0, -1, -1 } },
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } },
+        { "i-i-v-iv",     {  0,  0,  0,  0,  4,  4,  3,  3 } },
+        { "i Club Pedal", {  0,  0,  0,  0,  0,  0,  0,  0 } }
     };
 
-    // 4: Paul Kalkbrenner (Melodic Techno)
-    static const int kKalkProg[8][8] = {
-        {  0,  0,  0,  0,  8,  8, 10, 10 }, // i -> VI -> VII (Berlin Anthem)
-        {  0,  0,  5,  5,  8,  8,  7,  7 }, // i -> iv -> VI -> v (Emotional Journey)
-        {  0,  0,  0,  0,  3,  3,  2,  2 }, // i -> bIII -> ii (Deep Melancholy)
-        {  0,  0,  8,  8,  5,  5,  7,  7 }, // i -> VI -> iv -> v (Classic Afterlife)
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> VII -> VI -> VII (Sky & Sand style)
-        {  0,  0,  0,  0,  0,  0, 10, 10 }, // Tonic Drone with Turnaround
-        {  0,  0,  7,  7,  8,  8,  7,  7 }, // i -> v -> VI -> v (Hypnotic Loop)
-        {  0,  0,  3,  3,  5,  5, 10, 10 }  // i -> bIII -> iv -> VII (Ascending Hope)
+    // 4: Paul Kalkbrenner (Berlin Melodic Techno — slow hypnotic emotional arcs)
+    static const GenreProgressionDef kKalkProg[8] = {
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } },
+        { "i-iv-VI-v",    {  0,  0, -4, -4, -2, -2, -3, -3 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-VI-iv-v",    {  0,  0, -2, -2, -4, -4, -3, -3 } },
+        { "i-i-III-ii",   {  0,  0,  0,  0,  2,  2,  1,  1 } },
+        { "i-v-VI-v",     {  0,  0, -3, -3, -2, -2, -3, -3 } },
+        { "i-III-iv-VII", {  0,  0,  2,  2,  3,  3, -1, -1 } },
+        { "i-i-i-VII",    {  0,  0,  0,  0,  0,  0, -1, -1 } }
     };
 
-    // 5: Disclosure (UK Garage)
-    static const int kDisclosureProg[8][8] = {
-        {  0,  0,  3,  3,  5,  5,  0,  0 }, // i -> bIII -> iv -> i
-        {  0,  0, 10, 10,  0,  0, 10, 10 }, // i -> b7 -> i -> b7
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  3,  3,  8,  8,  7,  7 }, // i -> bIII -> VI -> v
-        {  0,  0,  0,  0,  5,  5, 10, 10 }, // i -> iv -> b7
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  7,  7,  5,  5,  0,  0 }
+    // 5: Disclosure (UK Garage / 2-Step — soulful minor7 / Dorian bounce)
+    static const GenreProgressionDef kDisclosureProg[8] = {
+        { "i-iv-v-i",     {  0,  0,  3,  3,  4,  4,  0,  0 } },
+        { "i-VI-VII-i",   {  0,  0, -2, -2, -1, -1,  0,  0 } },
+        { "i-III-iv-v",   {  0,  0,  2,  2,  3,  3,  4,  4 } },
+        { "i-ii-iv-i",    {  0,  0,  1,  1,  3,  3,  0,  0 } },
+        { "i-VII-iv-v",   {  0,  0, -1, -1, -4, -4, -3, -3 } },
+        { "i-VI-v-iv",    {  0,  0, -2, -2, -3, -3, -4, -4 } },
+        { "i-III-VI-v",   {  0,  0,  2,  2, -2, -2, -3, -3 } },
+        { "i-i-iv-v",     {  0,  0,  0,  0,  3,  3,  4,  4 } }
     };
 
-    // 6: Fred again.. (Emotional UK)
-    static const int kFredProg[8][8] = {
-        {  0,  0,  8,  8,  3,  3, 10, 10 }, // i -> VI -> III -> VII
-        {  0,  0,  7,  7,  8,  8,  5,  5 }, // i -> v -> VI -> iv
-        {  8,  8, 10, 10,  0,  0,  0,  0 }, // VI -> VII -> i -> i
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  5,  5,  7,  7,  0,  0,  0,  0 }, // IV -> V -> vi -> vi
-        {  0,  0,  3,  3,  8,  8,  7,  7 }, // i -> III -> VI -> v
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  0,  0,  8,  8, 10, 10 }
+    // 6: Fred again.. (Emotional UK — intimate euphoric/bittersweet piano-house)
+    static const GenreProgressionDef kFredProg[8] = {
+        { "i-VI-III-VII", {  0,  0, -2, -2,  2,  2, -1, -1 } },
+        { "VI-VII-i-i",   { -2, -2, -1, -1,  0,  0,  0,  0 } },
+        { "i-v-VI-iv",    {  0,  0, -3, -3, -2, -2, -4, -4 } },
+        { "iv-v-i-i",     {  3,  3,  4,  4,  0,  0,  0,  0 } },
+        { "i-III-VI-v",   {  0,  0,  2,  2, -2, -2, -3, -3 } },
+        { "VI-III-VII-i", { -2, -2,  2,  2, -1, -1,  0,  0 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } }
     };
 
-    // 7: Bonobo (Organic Downtempo)
-    static const int kBonoboProg[8][8] = {
-        {  0,  0,  3,  3,  5,  5,  7,  7 }, // i -> bIII -> iv -> v
-        {  0,  0,  8,  8,  5,  5,  7,  7 }, // i -> VI -> iv -> v
-        {  0,  0,  0,  0,  3,  3,  2,  2 }, // i -> bIII -> ii
-        {  0,  0,  5,  5,  3,  3,  0,  0 }, // i -> iv -> bIII -> i
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  7,  7,  8,  8,  7,  7 }, // i -> v -> VI -> v
-        {  0,  0,  2,  2,  5,  5,  0,  0 }, // i -> ii -> iv -> i
-        {  0,  0,  0,  0,  8,  8, 10, 10 }
+    // 7: Bonobo (Organic Downtempo — warm modal/jazz-tinged acoustic flow)
+    static const GenreProgressionDef kBonoboProg[8] = {
+        { "i-III-iv-v",   {  0,  0,  2,  2,  3,  3,  4,  4 } },
+        { "i-VI-VII-v",   {  0,  0, -2, -2, -1, -1, -3, -3 } },
+        { "i-ii-iv-i",    {  0,  0,  1,  1,  3,  3,  0,  0 } },
+        { "i-iv-III-i",   {  0,  0,  3,  3,  2,  2,  0,  0 } },
+        { "i-VI-iv-v",    {  0,  0, -2, -2, -4, -4, -3, -3 } },
+        { "i-i-III-ii",   {  0,  0,  0,  0,  2,  2,  1,  1 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-i-iv-i",     {  0,  0,  0,  0,  3,  3,  0,  0 } }
     };
 
-    // 8: Kiasmos (Hypnotic Pulse / Minimalist Neo-Classical)
-    static const int kKiasmosProg[8][8] = {
-        {  0,  0,  8,  8,  3,  3, 10, 10 }, // i -> VI -> III -> VII
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  3,  3,  8,  8, 10, 10 }, // i -> bIII -> VI -> VII
-        {  0,  0,  8,  8,  5,  5,  7,  7 }, // i -> VI -> iv -> v
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  2,  2,  5,  5,  0,  0 }, // i -> ii -> iv -> i
-        {  0,  0,  3,  3,  5,  5,  7,  7 }, // i -> bIII -> iv -> v
-        {  0,  0,  0,  0,  8,  8, 10, 10 }
+    // 8: Kiasmos (Hypnotic Pulse — minimalist neo-classical felt-piano cycles)
+    static const GenreProgressionDef kKiasmosProg[8] = {
+        { "i-VI-III-VII", {  0,  0, -2, -2,  2,  2, -1, -1 } },
+        { "i-iv-v-i",     {  0,  0,  3,  3,  4,  4,  0,  0 } },
+        { "i-III-VI-VII", {  0,  0,  2,  2, -2, -2, -1, -1 } },
+        { "i-VI-iv-v",    {  0,  0, -2, -2, -4, -4, -3, -3 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-ii-iv-i",    {  0,  0,  1,  1,  3,  3,  0,  0 } },
+        { "i-III-iv-v",   {  0,  0,  2,  2,  3,  3,  4,  4 } },
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } }
     };
 
-    // 9: Stephan Bodzin (Melodic Drive / Moog Techno)
-    static const int kBodzinProg[8][8] = {
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  5,  5,  8,  8,  7,  7 }, // i -> iv -> VI -> v
-        {  0,  0,  0,  0,  8,  8, 10, 10 }, // i -> VI -> VII
-        {  0,  0,  3,  3,  5,  5,  7,  7 }, // i -> bIII -> iv -> v
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> VII -> VI -> VII
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  3,  3,  5,  5, 10, 10 }, // i -> bIII -> iv -> VII
-        {  0,  0,  0,  0,  0,  0, 10, 10 }
+    // 9: Stephan Bodzin (Melodic Drive — dramatic Moog-techno harmonic builds)
+    static const GenreProgressionDef kBodzinProg[8] = {
+        { "i-VI-VII-i",   {  0,  0, -2, -2, -1, -1,  0,  0 } },
+        { "i-iv-VI-v",    {  0,  0, -4, -4, -2, -2, -3, -3 } },
+        { "i-i-VI-VII",   {  0,  0,  0,  0, -2, -2, -1, -1 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-III-iv-v",   {  0,  0,  2,  2,  3,  3,  4,  4 } },
+        { "i-iv-v-i",     {  0,  0,  3,  3,  4,  4,  0,  0 } },
+        { "i-III-iv-VII", {  0,  0,  2,  2,  3,  3, -1, -1 } },
+        { "i-i-i-VII",    {  0,  0,  0,  0,  0,  0, -1, -1 } }
     };
 
-    // 10: Burial (Burial Garage / Untrue)
-    static const int kBurialProg[8][8] = {
-        {  0,  0,  3,  3,  5,  5,  0,  0 }, // i -> bIII -> iv -> i
-        {  0,  0, 10, 10,  8,  8, 10, 10 }, // i -> b7 -> b6 -> b7
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  5,  5,  7,  7,  0,  0 }, // i -> iv -> v -> i
-        {  0,  0,  3,  3,  8,  8,  7,  7 }, // i -> bIII -> VI -> v
-        {  0,  0, 10, 10,  0,  0, 10, 10 }, // i -> b7 -> i -> b7
-        {  0,  0,  0,  0,  5,  5, 10, 10 }, // i -> iv -> b7
-        {  0,  0,  7,  7,  5,  5,  0,  0 }
+    // 10: Burial (Untrue Garage — dark nocturnal 2-step & moody dub chords)
+    static const GenreProgressionDef kBurialProg[8] = {
+        { "i-III-iv-i",   {  0,  0,  2,  2,  3,  3,  0,  0 } },
+        { "i-VII-VI-VII", {  0,  0, -1, -1, -2, -2, -1, -1 } },
+        { "i-VI-VII-i",   {  0,  0, -2, -2, -1, -1,  0,  0 } },
+        { "i-iv-i-VI",    {  0,  0,  3,  3,  0,  0, -2, -2 } },
+        { "i-III-VI-v",   {  0,  0,  2,  2, -2, -2, -3, -3 } },
+        { "i-VII-i-VII",  {  0,  0, -1, -1,  0,  0, -1, -1 } },
+        { "i-i-iv-VII",   {  0,  0,  0,  0,  3,  3, -1, -1 } },
+        { "i-v-iv-i",     {  0,  0,  4,  4,  3,  3,  0,  0 } }
     };
 
-    // 11: Laoum (Emotive Modular / Luca Fiorillo)
-    static const int kLaoumProg[8][8] = {
-        {  0,  0,  8,  8,  5,  5,  7,  7 }, // i -> VI -> iv -> v
-        {  0,  0,  5,  5,  3,  3,  0,  0 }, // i -> iv -> bIII -> i
-        {  0,  0, 10, 10,  8,  8,  7,  7 }, // i -> b7 -> VI -> v
-        {  0,  0,  3,  3,  5,  5,  7,  7 }, // i -> bIII -> iv -> v
-        {  0,  0,  2,  2,  5,  5,  0,  0 }, // i -> ii -> iv -> i
-        {  0,  0,  8,  8, 10, 10,  0,  0 }, // i -> VI -> VII -> i
-        {  0,  0,  3,  3,  2,  2,  0,  0 }, // i -> bIII -> ii -> i
-        {  0,  0,  0,  0,  5,  5,  7,  7 }
+    // 11: Laoum (Emotive Modular — cinematic evolving ambient-techno progressions)
+    static const GenreProgressionDef kLaoumProg[8] = {
+        { "i-VI-iv-v",    {  0,  0, -2, -2, -4, -4, -3, -3 } },
+        { "i-iv-III-i",   {  0,  0,  3,  3,  2,  2,  0,  0 } },
+        { "i-VII-VI-v",   {  0,  0, -1, -1, -2, -2, -3, -3 } },
+        { "i-III-iv-v",   {  0,  0,  2,  2,  3,  3,  4,  4 } },
+        { "i-ii-iv-i",    {  0,  0,  1,  1,  3,  3,  0,  0 } },
+        { "i-VI-VII-i",   {  0,  0, -2, -2, -1, -1,  0,  0 } },
+        { "i-III-ii-i",   {  0,  0,  2,  2,  1,  1,  0,  0 } },
+        { "i-i-iv-v",     {  0,  0,  0,  0,  3,  3,  4,  4 } }
     };
 
     switch (genre)
     {
-        case GenreStyle::ClassicHouse:   return kHouseProg[progIdx][bar];
-        case GenreStyle::AcidTechno:     return kAcidProg[progIdx][bar];
-        case GenreStyle::ItaloSynthwave: return kEdmProg[progIdx][bar];
-        case GenreStyle::BerlinSchool:   return kFisherProg[progIdx][bar];
-        case GenreStyle::MelodicTechno:  return kKalkProg[progIdx][bar];
-        case GenreStyle::DetroitElectro: return kDisclosureProg[progIdx][bar];
-        case GenreStyle::FunkBoogie:     return kFredProg[progIdx][bar];
-        case GenreStyle::EuclideanIDM:   return kBonoboProg[progIdx][bar];
-        case GenreStyle::KiasmosPulse:   return kKiasmosProg[progIdx][bar];
-        case GenreStyle::BodzinDrive:    return kBodzinProg[progIdx][bar];
-        case GenreStyle::BurialGarage:   return kBurialProg[progIdx][bar];
-        case GenreStyle::LaoumEmotive:   return kLaoumProg[progIdx][bar];
-        default:                         return kHouseProg[progIdx][bar];
+        case GenreStyle::ClassicHouse:   return kHouseProg[progIdx];
+        case GenreStyle::AcidTechno:     return kAcidProg[progIdx];
+        case GenreStyle::ItaloSynthwave: return kEdmProg[progIdx];
+        case GenreStyle::BerlinSchool:   return kFisherProg[progIdx];
+        case GenreStyle::MelodicTechno:  return kKalkProg[progIdx];
+        case GenreStyle::DetroitElectro: return kDisclosureProg[progIdx];
+        case GenreStyle::FunkBoogie:     return kFredProg[progIdx];
+        case GenreStyle::EuclideanIDM:   return kBonoboProg[progIdx];
+        case GenreStyle::KiasmosPulse:   return kKiasmosProg[progIdx];
+        case GenreStyle::BodzinDrive:    return kBodzinProg[progIdx];
+        case GenreStyle::BurialGarage:   return kBurialProg[progIdx];
+        case GenreStyle::LaoumEmotive:   return kLaoumProg[progIdx];
+        default:                         return kHouseProg[progIdx];
     }
+}
+
+inline int getGenreProgressionDegree (GenreStyle genre, int progIdx, int bar)
+{
+    bar = ((bar % 8) + 8) % 8;
+    return getGenreProgressionDef (genre, progIdx).degrees[bar];
+}
+
+inline int getGenreProgressionSemitone (GenreStyle genre, int progIdx, int bar, ScaleType scale = ScaleType::MinorNatural)
+{
+    const int deg = getGenreProgressionDegree (genre, progIdx, bar);
+    if (scale == ScaleType::Chromatic)
+        return scaleDegreeToSemitone (deg, ScaleType::MinorNatural);
+    return scaleDegreeToSemitone (deg, scale);
+}
+
+inline const char* getDegreeRomanLabel (int deg, ScaleType scale)
+{
+    int norm = ((deg % 7) + 7) % 7;
+    if (scale == ScaleType::MajorNatural || scale == ScaleType::Lydian || scale == ScaleType::Mixolydian)
+    {
+        static const char* kMaj[7] = { "I", "ii", "iii", "IV", "V", "vi", "vii" };
+        return kMaj[norm];
+    }
+    if (scale == ScaleType::Phrygian || scale == ScaleType::PhrygianDominant)
+    {
+        static const char* kPhr[7] = { "i", "bII", "III", "iv", "v", "VI", "VII" };
+        return kPhr[norm];
+    }
+    static const char* kMin[7] = { "i", "ii", "III", "iv", "v", "VI", "VII" };
+    return kMin[norm];
 }
 
 } // namespace PulseForge
