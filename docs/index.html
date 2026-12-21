@@ -1687,7 +1687,7 @@
                 <strong>Orage VOX</strong> racchiude tutto ciò che serve per trattare qualsiasi voce principale, doppia voce o coro senza catene infinite di plugin. Ogni blocco ha il proprio interruttore <strong>ON / OFF</strong> con crossfade anti-click: accendi solo quello che ti serve in sessione, mantenendo <strong>0.0 ms di latenza</strong> quando canti dal vivo.
               </p>
               <p>
-                In più integra un vero motore <strong>Sidechain Vocal Align</strong> (stile VocAlign): inviando la voce principale sul Sidechain di Ableton Live, allinea in tempo reale l’attacco delle sillabe, blocca la micro-fase della forma d’onda (con inversione di polarità automatica) e stringe i finali di frase delle doppie voci.
+                In più integra un vero motore <strong>VocAlign (Cattura + DTW + WSOLA)</strong> a <strong>0.0 ms di latenza</strong>: invii la voce principale sul Sidechain di Ableton, clicchi <strong>CATTURA</strong> e premi Play/Stop sulla frase. L’engine calcola il warping temporale DTW a 6 bande fonetiche, risintetizza la doppia voce senza artefatti tramite WSOLA (con micro-fase e polarità automatica) e la riproduce in sync perfetto mostrando le due forme d’onda sovrapposte.
               </p>
 
               <div class="oled-telemetry-box">
@@ -1717,11 +1717,11 @@
           <div class="controls-matrix">
             <div class="ctrl-cell">
               <div class="ctrl-head">
-                <strong>01. Allinea &amp; Auto Fase</strong>
-                <span class="ctrl-range">Sidechain VocAlign</span>
+                <strong>01. Allinea (Cattura + DTW + WSOLA)</strong>
+                <span class="ctrl-range">VocAlign 0.0 ms</span>
               </div>
               <p class="ctrl-body">
-                Allinea tempo (<code>-18 ms / +32 ms</code> senza pitch warble Doppler), micro-fase della forma d’onda e finali di frase rispetto alla traccia guida sul <strong>Sidechain</strong> di Ableton Live, con inversione polarità automatica e correlometer live.
+                Premi <code>CATTURA</code> e fai Play/Stop su Ableton con la voce guida sul <strong>Sidechain</strong>: estrae 6 bande fonetiche + onset, allinea sillabe e finali fino a <code>±260 ms</code> con <strong>DTW + WSOLA</strong> (zero effetto doppio) e riproduce in sync DAW a <code>0.0 ms</code> con vista doppia forma d’onda e <code>AUTO FASE</code>.
               </p>
             </div>
 
