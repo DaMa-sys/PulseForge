@@ -179,6 +179,41 @@ int main()
         ok = false;
     }
 
+    // 4. Hardware Port Isolation from DAW MIDI Bus:
+    //    When Track 0 targets a hardware port ("U6MIDI Pro"), ZERO messages on Ch 11 may leak to DAW midiOut,
+    //    while Track 1 (Ch 9, "DAW Only") and Track 2 (Ch 14, "DAW Only") still deliver to DAW midiOut.
+    proc2.setTrackTargetHardwareMidi (0, "U6MIDI Pro");
+    proc2.setTrackTargetHardwareMidi (1, "DAW Only");
+    proc2.setTrackTargetHardwareMidi (2, "DAW Only");
+    if (auto* p = proc2.apvts.getParameter ("autoPlay"))
+        p->setValueNotifyingHost (1.0f);
+
+    int dawLeakCh11 = 0;
+    int dawPassCh9  = 0;
+    int dawPassCh14 = 0;
+    for (int b = 0; b < 172; ++b)
+    {
+        audio.clear();
+        midi.clear();
+        proc2.processBlock (audio, midi);
+        for (const auto meta : midi)
+        {
+            const int ch = meta.getMessage().getChannel();
+            if (ch == 11) dawLeakCh11++;
+            else if (ch == 9  && meta.getMessage().isNoteOn()) dawPassCh9++;
+            else if (ch == 14 && meta.getMessage().isNoteOn()) dawPassCh14++;
+        }
+    }
+    std::cout << "=== PHASE 4: Hardware Port Isolation from DAW Bus ===\n";
+    std::cout << "  HW Track 0 (Ch 11) DAW leak: " << dawLeakCh11
+              << " | DAW Track 1 (Ch 9): " << dawPassCh9
+              << " | DAW Track 2 (Ch 14): " << dawPassCh14 << "\n";
+    if (dawLeakCh11 != 0 || dawPassCh9 <= 0 || dawPassCh14 <= 0)
+    {
+        std::cerr << "FAIL: Hardware-routed track leaked into DAW MIDI bus or DAW tracks failed!\n";
+        ok = false;
+    }
+
     if (ok)
     {
         std::cout << "PASS: All MIDI channel isolation, live switching, and persistence tests PASSED 100%!\n";

@@ -1111,19 +1111,19 @@ int PulseForgeAudioProcessor::computeHarmonicStepMidiNote (int trackIdx, int ste
 
 void PulseForgeAudioProcessor::sendMidiOut (int trackIdx, const juce::MidiMessage& msg, juce::MidiBuffer& midiOut, int sampleOffset)
 {
-    // 1. Always deliver to DAW host output buffer with zero locks or blocking
-    midiOut.addEvent (msg, juce::jmax (0, sampleOffset));
-
     trackIdx = juce::jlimit (0, PulseForge::kNumTracks - 1, trackIdx);
     const auto& trk = tracks[static_cast<size_t>(trackIdx)];
     const juce::String& target = trk.targetHwDevice;
 
+    // 1. DAW Host MIDI Bus: deliver ONLY when track is routed to DAW ("DAW Only" / empty / legacy "DAW (VST3)")
     if (target.isEmpty() || target == "DAW Only" || target == "DAW (VST3)")
+    {
+        midiOut.addEvent (msg, juce::jmax (0, sampleOffset));
         return;
+    }
 
-    // 2. Hardware USB Out: Use tryEnter() (non-blocking try-lock)
-    // If the GUI or host state serialization currently holds midiOutLock, NEVER block processBlock!
-    // Skip this specific hardware USB mirror rather than causing a buffer dropout in the DAW.
+    // 2. Direct Hardware USB/DIN Out ONLY (strictly isolated from DAW host MIDI bus!)
+    // Use tryEnter() (non-blocking try-lock) so processBlock never blocks on GUI/state serialization.
     if (midiOutLock.tryEnter())
     {
         for (auto& port : activeHardwareOuts)
@@ -1827,10 +1827,29 @@ juce::String PulseForgeAudioProcessor::getTrackTargetHardwareMidi (int trackIdx)
 void PulseForgeAudioProcessor::setTrackTargetHardwareMidi (int trackIdx, const juce::String& devName)
 {
     trackIdx = juce::jlimit (0, PulseForge::kNumTracks - 1, trackIdx);
+    juce::String prevTarget;
+    int prevChan = 1;
     {
         const juce::ScopedLock sl (patternLock);
+        prevTarget = tracks[static_cast<size_t>(trackIdx)].targetHwDevice;
+        const auto& tp = trackParamPtrs[static_cast<size_t>(trackIdx)];
+        prevChan = (tp.midiChannel != nullptr)
+                 ? juce::jlimit (1, 16, static_cast<int> (std::round (tp.midiChannel->load())))
+                 : tracks[static_cast<size_t>(trackIdx)].midiChannel;
         tracks[static_cast<size_t>(trackIdx)].targetHwDevice = devName;
     }
+
+    // Flush any sounding notes on the previous hardware port before switching outputs
+    if (prevTarget != devName && prevTarget.isNotEmpty() && prevTarget != "DAW Only" && prevTarget != "DAW (VST3)")
+    {
+        const juce::ScopedLock msl (midiOutLock);
+        for (auto& port : activeHardwareOuts)
+        {
+            if (port.device != nullptr && (prevTarget == "All USB Synths" || port.name == prevTarget))
+                port.device->sendMessageNow (juce::MidiMessage::allNotesOff (prevChan));
+        }
+    }
+
     if (devName.isNotEmpty() && devName != "DAW Only" && devName != "DAW (VST3)")
     {
         ensureHardwareMidiOutOpen (devName);
